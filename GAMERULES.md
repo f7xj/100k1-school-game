@@ -1,0 +1,3 @@
+ 1. There will be DB of questions and weighted answers (from most popular to least popular). Least popular gives you less points, more popular the answer - more points you get.
+ 2. Host will choose either to end gaming session or select new category / new question.
+ 3. There will be a switch available to the host before round/question that can reverse point system - least popular answers will get more points, and most popular will get least points.
