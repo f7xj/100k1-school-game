@@ -1,5 +1,21 @@
 export const ANSWER_POINTS = Object.freeze([25, 20, 15, 10, 5]);
 export const MAX_ANSWER_COUNT = ANSWER_POINTS.length;
+export const OTHER_ANSWER_POINTS = 1;
+
+export function formatVoteCount(count) {
+  const safeCount = Math.abs(Math.trunc(Number(count) || 0));
+  const lastTwoDigits = safeCount % 100;
+  const lastDigit = safeCount % 10;
+  const noun = lastTwoDigits >= 11 && lastTwoDigits <= 14
+    ? "голосов"
+    : lastDigit === 1
+      ? "голос"
+      : lastDigit >= 2 && lastDigit <= 4
+        ? "голоса"
+        : "голосов";
+
+  return `${safeCount} ${noun}`;
+}
 
 export function normalizeAnswer(answer) {
   if (typeof answer !== "string") return "";
@@ -138,13 +154,41 @@ export function revealRound(room, question) {
   const answerCounts = Object.fromEntries(options.map((option) => [option.id, 0]));
   const players = { ...(room.players ?? {}) };
   const playerResults = {};
+  const otherAnswers = {};
+  const otherAnswerGroups = new Map();
 
   for (const [uid, submittedAnswer] of Object.entries(answers)) {
     if (!players[uid]) continue;
     const answerId = matchAnswerId(question, submittedAnswer);
-    const points = answerId ? pointsByAnswer[answerId] : 0;
+    const hasAnswer = typeof submittedAnswer === "string" && submittedAnswer.trim().length > 0;
+    const points = answerId
+      ? pointsByAnswer[answerId]
+      : hasAnswer
+        ? OTHER_ANSWER_POINTS
+        : 0;
     playerResults[uid] = { matchedAnswerId: answerId, points };
-    if (!answerId) continue;
+    if (!answerId) {
+      if (hasAnswer) {
+        const normalizedAnswer = normalizeAnswer(submittedAnswer);
+        const groupKey = normalizedAnswer || submittedAnswer.trim()
+          .normalize("NFKC")
+          .toLocaleLowerCase("ru-RU");
+        let group = otherAnswerGroups.get(groupKey);
+        if (!group) {
+          group = { text: submittedAnswer.trim(), playerUids: {} };
+          otherAnswerGroups.set(groupKey, group);
+          otherAnswers[String(Object.keys(otherAnswers).length)] = group;
+        }
+        group.playerUids[uid] = true;
+      }
+      if (points > 0) {
+        players[uid] = {
+          ...players[uid],
+          score: (Number(players[uid].score) || 0) + points,
+        };
+      }
+      continue;
+    }
 
     answerCounts[answerId] += 1;
     players[uid] = {
@@ -167,6 +211,28 @@ export function revealRound(room, question) {
       answerCounts,
       pointsByAnswer,
       playerResults,
+      otherAnswers,
+      otherAnswersRevealed: false,
+    },
+  };
+}
+
+export function revealOtherAnswers(room) {
+  if (
+    !room
+    || room.status !== "REVEAL"
+    || !room.roundResults
+    || room.roundResults.otherAnswersRevealed
+    || !Object.keys(room.roundResults.otherAnswers ?? {}).length
+  ) {
+    return null;
+  }
+
+  return {
+    ...room,
+    roundResults: {
+      ...room.roundResults,
+      otherAnswersRevealed: true,
     },
   };
 }

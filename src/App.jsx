@@ -8,13 +8,14 @@ import {
   endRoom,
   getPlayer,
   revealCurrentRound,
+  revealRoomOtherAnswers,
   showRoomLeaderboard,
   startRound,
   submitAnswer,
   subscribeToRoom,
 } from "./roomApi";
 import { getQuestionById, getQuestionsByCategory, QUESTION_CATEGORIES, QUESTIONS } from "./data/questions";
-import { MAX_ANSWER_COUNT, rankPlayers } from "./gameLogic";
+import { formatVoteCount, MAX_ANSWER_COUNT, rankPlayers } from "./gameLogic";
 
 const AVATARS = ["🦊", "🐸", "🦄", "🐙", "🦖", "🐼", "🦥", "🐝", "🦩", "🐧"];
 
@@ -131,25 +132,95 @@ function QuestionPicker({
   );
 }
 
-function RoundSummary({ question, room, selectedAnswerId }) {
+function RoundSummary({ question, room, selectedAnswerId, busy = false, onRevealOtherAnswers }) {
   if (!question) return null;
   const counts = room.roundResults?.answerCounts ?? {};
   const points = room.roundResults?.pointsByAnswer ?? {};
+  const playerResults = room.roundResults?.playerResults ?? {};
+  const otherAnswers = Object.values(room.roundResults?.otherAnswers ?? {});
+  const otherAnswersRevealed = room.roundResults?.otherAnswersRevealed ?? false;
 
   return (
     <section className="mt-8">
       <h2 className="text-2xl font-black">Ответы и очки</h2>
       <p className="mt-2 text-muted">От самого популярного ответа к наименее популярному</p>
       <ol className="mt-5 space-y-3">
-        {question.options.slice(0, MAX_ANSWER_COUNT).map((option, index) => (
-          <li key={option.id} className={`flex items-center gap-4 rounded-2xl p-4 ${option.id === selectedAnswerId ? "bg-accent/15 ring-1 ring-accent" : "bg-black/20"}`}>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 font-bold">{index + 1}</span>
-            <span className="min-w-0 flex-1 font-semibold">{option.text}</span>
-            <span className="shrink-0 text-right text-sm text-muted">{counts[option.id] ?? 0} голосов</span>
-            <span className="w-16 shrink-0 text-right font-black text-accent">{points[option.id] ?? 0} очк.</span>
-          </li>
-        ))}
+        {question.options.slice(0, MAX_ANSWER_COUNT).map((option, index) => {
+          const matchingPlayers = Object.entries(room.players ?? {})
+            .filter(([uid]) => playerResults[uid]?.matchedAnswerId === option.id);
+
+          return (
+            <li key={option.id} className={`flex items-center gap-4 rounded-2xl p-4 ${option.id === selectedAnswerId ? "bg-accent/15 ring-1 ring-accent" : "bg-black/20"}`}>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 font-bold">{index + 1}</span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{option.text}</p>
+                {matchingPlayers.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {matchingPlayers.map(([uid, player]) => (
+                      <span
+                        key={uid}
+                        role="img"
+                        aria-label={player.nickname}
+                        title={player.nickname}
+                        className="text-xl"
+                      >
+                        {player.avatar}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <span className="shrink-0 text-right text-sm text-muted">{formatVoteCount(counts[option.id] ?? 0)}</span>
+              <span className="w-16 shrink-0 text-right font-black text-accent">{points[option.id] ?? 0} очк.</span>
+            </li>
+          );
+        })}
       </ol>
+      {otherAnswers.length > 0 && (
+        <section className="mt-7 rounded-2xl border border-white/10 bg-black/20 p-4 sm:p-5">
+          <h3 className="text-lg font-bold">Другие ответы · +1 очко за ответ</h3>
+          {otherAnswersRevealed ? (
+            <ul className="mt-4 space-y-3">
+              {otherAnswers.map((answer, index) => (
+                <li key={`${answer.text}-${index}`} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/5 px-4 py-3">
+                  <span className="min-w-0 flex-1 break-words font-semibold">{answer.text}</span>
+                  <div className="flex flex-wrap gap-1">
+                    {Object.keys(answer.playerUids ?? {}).map((uid) => {
+                      const player = room.players?.[uid];
+                      if (!player) return null;
+                      return (
+                        <span
+                          key={uid}
+                          role="img"
+                          aria-label={player.nickname}
+                          title={player.nickname}
+                          className="text-xl"
+                        >
+                          {player.avatar}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : onRevealOtherAnswers ? (
+            <div className="mt-3">
+              <p className="text-sm text-muted">Покажите этот список, когда будете готовы обсудить ответы с игроками.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onRevealOtherAnswers}
+                className="mt-3 rounded-xl border border-accent/40 px-4 py-2 font-semibold text-accent transition hover:bg-accent/10 disabled:opacity-50"
+              >
+                Показать другие ответы
+              </button>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-muted">Ведущий решит, показывать ли эти ответы.</p>
+          )}
+        </section>
+      )}
     </section>
   );
 }
@@ -379,7 +450,12 @@ function HostPage() {
                 <section className="mt-9 border-t border-white/10 pt-7">
                   <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">Итоги раунда</p>
                   <h1 className="mt-3 text-3xl font-black">{currentQuestion?.text}</h1>
-                  <RoundSummary question={currentQuestion} room={room} />
+                  <RoundSummary
+                    question={currentQuestion}
+                    room={room}
+                    busy={busy}
+                    onRevealOtherAnswers={() => runHostAction(() => revealRoomOtherAnswers(pin))}
+                  />
                   <button
                     type="button"
                     disabled={busy}
@@ -718,7 +794,7 @@ function PlayerPage() {
                   <p className="mt-2 text-muted">
                     {matchedAnswer
                       ? `Твой ответ «${submittedAnswer}» засчитан как «${matchedAnswer.text}».`
-                      : `Ответ «${submittedAnswer}» не совпал с вариантами.`}
+                      : `Ответ «${submittedAnswer}» не попал в топ-5, за него начислено 1 очко.`}
                   </p>
                   )}
                 </div>

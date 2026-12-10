@@ -4,9 +4,11 @@ import {
   ANSWER_POINTS,
   beginRound,
   endGame,
+  formatVoteCount,
   getPointsByAnswer,
   matchAnswerId,
   rankPlayers,
+  revealOtherAnswers,
   revealRound,
   showLeaderboard,
 } from "./gameLogic.js";
@@ -34,7 +36,7 @@ test("all questions use the shared rank points and reverse scoring flips them", 
   });
 });
 
-test("only the top five answers are scored and shown in round results", () => {
+test("only the top five answers match the ranked list and other answers earn one point", () => {
   const longQuestion = {
     id: "long-list",
     options: Array.from({ length: 6 }, (_, index) => ({
@@ -54,8 +56,71 @@ test("only the top five answers are scored and shown in round results", () => {
     answers: { 1: { player: "answer-6" } },
   }, longQuestion);
 
-  assert.equal(revealed.players.player.score, 0);
+  assert.equal(revealed.players.player.score, 1);
   assert.equal(Object.hasOwn(revealed.roundResults.answerCounts, "answer-6"), false);
+  assert.deepEqual(revealed.roundResults.otherAnswers, {
+    0: { text: "answer-6", playerUids: { player: true } },
+  });
+});
+
+test("unmatched answers earn one point and are grouped by normalized text", () => {
+  const revealed = revealRound({
+    status: "QUESTION",
+    players: {
+      a: { uid: "a", nickname: "Аня", score: 2 },
+      b: { uid: "b", nickname: "Борис", score: 0 },
+      c: { uid: "c", nickname: "Саша", score: 0 },
+    },
+    round: { id: "1", questionId: question.id, reverseScoring: false, awarded: false },
+    answers: {
+      1: {
+        a: "Снегопад",
+        b: " СНЕГОПАД! ",
+        c: "   ",
+      },
+    },
+  }, question);
+
+  assert.equal(revealed.players.a.score, 3);
+  assert.equal(revealed.players.b.score, 1);
+  assert.equal(revealed.players.c.score, 0);
+  assert.deepEqual(revealed.roundResults.playerResults, {
+    a: { matchedAnswerId: null, points: 1 },
+    b: { matchedAnswerId: null, points: 1 },
+    c: { matchedAnswerId: null, points: 0 },
+  });
+  assert.deepEqual(revealed.roundResults.otherAnswers, {
+    0: { text: "Снегопад", playerUids: { a: true, b: true } },
+  });
+  assert.equal(revealed.roundResults.otherAnswersRevealed, false);
+});
+
+test("other answers are revealed only during the reveal phase", () => {
+  const room = {
+    status: "REVEAL",
+    roundResults: {
+      otherAnswers: { 0: { text: "Ответ", playerUids: { a: true } } },
+      otherAnswersRevealed: false,
+    },
+  };
+
+  assert.equal(revealOtherAnswers({ ...room, status: "QUESTION" }), null);
+  assert.equal(revealOtherAnswers({ ...room, roundResults: { otherAnswers: {} } }), null);
+  const revealed = revealOtherAnswers(room);
+  assert.equal(revealed.roundResults.otherAnswersRevealed, true);
+  assert.equal(revealOtherAnswers(revealed), null);
+});
+
+test("vote counts use the correct Russian plural forms", () => {
+  assert.equal(formatVoteCount(0), "0 голосов");
+  assert.equal(formatVoteCount(1), "1 голос");
+  assert.equal(formatVoteCount(2), "2 голоса");
+  assert.equal(formatVoteCount(4), "4 голоса");
+  assert.equal(formatVoteCount(5), "5 голосов");
+  assert.equal(formatVoteCount(11), "11 голосов");
+  assert.equal(formatVoteCount(14), "14 голосов");
+  assert.equal(formatVoteCount(21), "21 голос");
+  assert.equal(formatVoteCount(22), "22 голоса");
 });
 
 test("free-text matching ignores formatting and accepts small typos", () => {

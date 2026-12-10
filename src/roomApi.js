@@ -1,6 +1,12 @@
 import { get, onValue, ref, runTransaction } from "firebase/database";
 import { database } from "./firebase";
-import { beginRound, endGame, revealRound, showLeaderboard } from "./gameLogic";
+import {
+  beginRound,
+  endGame,
+  revealOtherAnswers,
+  revealRound,
+  showLeaderboard,
+} from "./gameLogic";
 
 function requireDatabase() {
   if (!database) {
@@ -89,6 +95,10 @@ export function startRound(pin, question, reverseScoring) {
 
 export function revealCurrentRound(pin, question) {
   return updateRoom(pin, (room) => revealRound(room, question));
+}
+
+export function revealRoomOtherAnswers(pin) {
+  return updateRoom(pin, revealOtherAnswers);
 }
 
 export function showRoomLeaderboard(pin) {
