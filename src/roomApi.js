@@ -28,6 +28,7 @@ export async function createRoom(ownerUid) {
             createdAt: Date.now(),
             players: {},
             answers: {},
+            playedQuestions: {},
           }
         : undefined,
       { applyLocally: false },
@@ -98,16 +99,16 @@ export function endRoom(pin) {
   return updateRoom(pin, endGame);
 }
 
-export async function submitAnswer(pin, roundId, uid, answerId) {
+export async function submitAnswer(pin, roundId, uid, answerText) {
   const db = requireDatabase();
   const answerRef = ref(db, `rooms/${pin}/answers/${roundId}/${uid}`);
   const result = await runTransaction(
     answerRef,
-    (currentAnswer) => currentAnswer === null ? answerId : undefined,
+    (currentAnswer) => currentAnswer === null ? answerText : undefined,
     { applyLocally: false },
   );
 
-  if (!result.committed && result.snapshot.val() !== answerId) {
+  if (!result.committed && result.snapshot.val() !== answerText) {
     throw new Error("Ответ уже отправлен и заблокирован.");
   }
   return result.snapshot.val();

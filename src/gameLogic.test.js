@@ -5,10 +5,12 @@ import {
   beginRound,
   endGame,
   getPointsByAnswer,
+  matchAnswerId,
   rankPlayers,
   revealRound,
   showLeaderboard,
 } from "./gameLogic.js";
+import { QUESTIONS } from "./data/questions.js";
 
 const question = {
   id: "sample",
@@ -56,6 +58,48 @@ test("only the top five answers are scored and shown in round results", () => {
   assert.equal(Object.hasOwn(revealed.roundResults.answerCounts, "answer-6"), false);
 });
 
+test("free-text matching ignores formatting and accepts small typos", () => {
+  const matchingQuestion = {
+    options: [
+      { id: "tree", text: "Ёлка" },
+      { id: "santa", text: "Дед Мороз" },
+      { id: "party", text: "Праздником" },
+    ],
+  };
+
+  assert.equal(matchAnswerId(matchingQuestion, "  ЕЛКА. "), "tree");
+  assert.equal(matchAnswerId(matchingQuestion, "ДЕД   МОРОЗ!"), "santa");
+  assert.equal(matchAnswerId(matchingQuestion, "Дед Мароз"), "santa");
+  assert.equal(matchAnswerId(matchingQuestion, "Праздникомм"), "party");
+});
+
+test("free-text matching rejects ambiguous guesses and typos in short answers", () => {
+  const ambiguousQuestion = {
+    options: [
+      { id: "papa", text: "Папа" },
+      { id: "lapa", text: "Лапа" },
+      { id: "home", text: "Дом" },
+    ],
+  };
+
+  assert.equal(matchAnswerId(ambiguousQuestion, "Рапа"), null);
+  assert.equal(matchAnswerId(ambiguousQuestion, "Дон"), null);
+});
+
+test("all configured answers match their own question option", () => {
+  for (const configuredQuestion of QUESTIONS) {
+    for (const option of configuredQuestion.options) {
+      for (const acceptedAnswer of [option.text, ...(option.aliases ?? [])]) {
+        assert.equal(
+          matchAnswerId(configuredQuestion, acceptedAnswer),
+          option.id,
+          `${configuredQuestion.id}: ${acceptedAnswer}`,
+        );
+      }
+    }
+  }
+});
+
 test("round reveal awards each valid answer once and records room distribution", () => {
   const room = {
     status: "QUESTION",
@@ -65,7 +109,12 @@ test("round reveal awards each valid answer once and records room distribution",
     },
     round: { id: "1", questionId: "sample", reverseScoring: true, awarded: false },
     answers: {
-      1: { a: "popular", b: "rare", unknown: "middle", a2: "invalid" },
+      1: {
+        a: "  ПОПУЛЯРНЫЙ!!! ",
+        b: "Редкии",
+        unknown: "Средний",
+        a2: "invalid",
+      },
     },
   };
 
@@ -78,6 +127,11 @@ test("round reveal awards each valid answer once and records room distribution",
   });
   assert.equal(revealed.players.a.score, 17);
   assert.equal(revealed.players.b.score, 25);
+  assert.deepEqual(revealed.roundResults.playerResults, {
+    a: { matchedAnswerId: "popular", points: 15 },
+    b: { matchedAnswerId: "rare", points: 25 },
+  });
+  assert.equal(revealed.playedQuestions.sample, true);
   assert.equal(revealRound(revealed, question), null);
 });
 

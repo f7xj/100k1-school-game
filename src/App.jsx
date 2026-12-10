@@ -79,7 +79,15 @@ function HomePage() {
   );
 }
 
-function QuestionPicker({ category, questionId, reverseScoring, onCategoryChange, onQuestionChange, onReverseChange }) {
+function QuestionPicker({
+  category,
+  questionId,
+  reverseScoring,
+  playedQuestions,
+  onCategoryChange,
+  onQuestionChange,
+  onReverseChange,
+}) {
   const questions = getQuestionsByCategory(category);
 
   return (
@@ -100,8 +108,13 @@ function QuestionPicker({ category, questionId, reverseScoring, onCategoryChange
         onChange={(event) => onQuestionChange(event.target.value)}
         className="w-full rounded-xl border border-white/10 bg-ink px-4 py-3 outline-none focus:border-accent"
       >
-        {questions.map((question) => <option key={question.id} value={question.id}>{question.text}</option>)}
+        {questions.map((question) => (
+          <option key={question.id} value={question.id}>
+            {playedQuestions?.[question.id] ? `✓ ${question.text}` : question.text}
+          </option>
+        ))}
       </select>
+      <p className="-mt-2 text-xs text-muted">✓ — вопрос уже сыгран</p>
       <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 p-4">
         <input
           type="checkbox"
@@ -302,6 +315,7 @@ function HostPage() {
                     category={selectedCategory}
                     questionId={selectedQuestionId}
                     reverseScoring={reverseScoring}
+                    playedQuestions={room?.playedQuestions}
                     onCategoryChange={changeCategory}
                     onQuestionChange={setSelectedQuestionId}
                     onReverseChange={setReverseScoring}
@@ -361,6 +375,7 @@ function HostPage() {
                       category={selectedCategory}
                       questionId={selectedQuestionId}
                       reverseScoring={reverseScoring}
+                      playedQuestions={room?.playedQuestions}
                       onCategoryChange={changeCategory}
                       onQuestionChange={setSelectedQuestionId}
                       onReverseChange={setReverseScoring}
@@ -422,6 +437,7 @@ function PlayerPage() {
   const [busy, setBusy] = useState(false);
   const [answerBusy, setAnswerBusy] = useState(false);
   const [pendingAnswer, setPendingAnswer] = useState("");
+  const [answerDraft, setAnswerDraft] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -469,6 +485,7 @@ function PlayerPage() {
 
   useEffect(() => {
     setPendingAnswer("");
+    setAnswerDraft("");
   }, [room?.round?.id]);
 
   async function handleJoin(event) {
@@ -494,13 +511,15 @@ function PlayerPage() {
     }
   }
 
-  async function handleAnswer(answerId) {
-    if (!user || !room?.round || answerBusy || pendingAnswer) return;
+  async function handleAnswer(event) {
+    event.preventDefault();
+    const answerText = answerDraft.trim();
+    if (!user || !room?.round || answerBusy || pendingAnswer || !answerText) return;
     setAnswerBusy(true);
     setError("");
-    setPendingAnswer(answerId);
+    setPendingAnswer(answerText);
     try {
-      await submitAnswer(pin, room.round.id, user.uid, answerId);
+      await submitAnswer(pin, room.round.id, user.uid, answerText);
     } catch (cause) {
       console.error("Не удалось отправить ответ.", cause);
       setPendingAnswer("");
@@ -511,8 +530,12 @@ function PlayerPage() {
   }
 
   const existingAnswer = room?.answers?.[room?.round?.id]?.[user?.uid];
-  const selectedAnswerId = existingAnswer ?? pendingAnswer;
+  const submittedAnswer = existingAnswer ?? pendingAnswer;
   const currentQuestion = getQuestionById(room?.round?.questionId);
+  const playerRoundResult = room?.roundResults?.playerResults?.[user?.uid];
+  const matchedAnswer = currentQuestion?.options.find(
+    (option) => option.id === playerRoundResult?.matchedAnswerId,
+  );
   const currentPlayer = player ? room?.players?.[player.uid] ?? player : null;
 
   return (
@@ -609,28 +632,34 @@ function PlayerPage() {
                   {currentQuestion.category}{room.round.reverseScoring ? " · перевёрнутые очки" : ""}
                 </p>
                 <h1 className="mt-3 text-3xl font-black leading-tight">{currentQuestion.text}</h1>
-                {selectedAnswerId ? (
+                {submittedAnswer ? (
                   <div className="mt-7 rounded-2xl border border-accent/40 bg-accent/10 p-5">
                     <p className="font-bold text-accent">{answerBusy ? "Отправляем ответ…" : "Ответ принят!"}</p>
-                    <p className="mt-2 text-lg font-semibold">
-                      {currentQuestion.options.slice(0, MAX_ANSWER_COUNT).find((option) => option.id === selectedAnswerId)?.text}
-                    </p>
-                    <p className="mt-2 text-sm text-muted">Ждём, пока ведущий откроет результаты.</p>
+                    <p className="mt-2 text-lg font-semibold">{submittedAnswer}</p>
+                    <p className="mt-2 text-sm text-muted">Ответ нельзя изменить. Ждём результаты.</p>
                   </div>
                 ) : (
-                  <div className="mt-7 grid gap-3">
-                    {currentQuestion.options.slice(0, MAX_ANSWER_COUNT).map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        disabled={answerBusy}
-                        onClick={() => handleAnswer(option.id)}
-                        className="min-h-16 rounded-2xl border border-white/10 bg-black/20 px-5 py-4 text-left text-lg font-bold transition hover:border-accent hover:bg-accent/10 disabled:opacity-60"
-                      >
-                        {option.text}
-                      </button>
-                    ))}
-                  </div>
+                  <form onSubmit={handleAnswer} className="mt-7 space-y-3">
+                    <label htmlFor="player-answer" className="block text-sm font-semibold">Твой ответ</label>
+                    <input
+                      id="player-answer"
+                      type="text"
+                      maxLength={64}
+                      required
+                      value={answerDraft}
+                      onChange={(event) => setAnswerDraft(event.target.value)}
+                      placeholder="Напиши свой вариант"
+                      disabled={answerBusy}
+                      className="w-full rounded-xl border border-white/10 bg-ink px-4 py-3 text-lg outline-none focus:border-accent disabled:opacity-60"
+                    />
+                    <button
+                      type="submit"
+                      disabled={answerBusy || !answerDraft.trim()}
+                      className="w-full rounded-xl bg-accent px-5 py-3 font-bold text-ink transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {answerBusy ? "Отправляем…" : "Отправить ответ"}
+                    </button>
+                  </form>
                 )}
               </section>
             )}
@@ -640,12 +669,23 @@ function PlayerPage() {
                 <div className="pt-7">
                   <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">Раунд завершён</p>
                   <h1 className="mt-2 text-3xl font-black">
-                    {selectedAnswerId
-                      ? `Ты заработал(а) ${room.roundResults?.pointsByAnswer?.[selectedAnswerId] ?? 0} очк.`
+                  {submittedAnswer
+                    ? `Ты заработал(а) ${playerRoundResult?.points ?? 0} очк.`
                       : "В этом раунде ты не отвечал(а)"}
                   </h1>
+                  {submittedAnswer && (
+                  <p className="mt-2 text-muted">
+                    {matchedAnswer
+                      ? `Твой ответ «${submittedAnswer}» засчитан как «${matchedAnswer.text}».`
+                      : `Ответ «${submittedAnswer}» не совпал с вариантами.`}
+                  </p>
+                  )}
                 </div>
-                <RoundSummary question={currentQuestion} room={room} selectedAnswerId={selectedAnswerId} />
+                <RoundSummary
+                  question={currentQuestion}
+                  room={room}
+                  selectedAnswerId={playerRoundResult?.matchedAnswerId}
+                />
               </>
             )}
 
