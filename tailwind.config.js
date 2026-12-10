@@ -4,10 +4,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: "#11131b",
-        panel: "#1a1d28",
-        accent: "#b8f36b",
-        muted: "#a6a8b3",
+        ink: "#081725",
+        panel: "#10243a",
+        accent: "#bce9f5",
+        festive: "#bb5967",
+        muted: "#afbfcb",
       },
       fontFamily: {
         display: ["'Trebuchet MS'", "system-ui", "sans-serif"],

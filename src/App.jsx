@@ -18,11 +18,36 @@ import { getQuestionById, getQuestionsByCategory, QUESTION_CATEGORIES, QUESTIONS
 import { formatVoteCount, MAX_ANSWER_COUNT, rankPlayers } from "./gameLogic";
 
 const AVATARS = ["🦊", "🐸", "🦄", "🐙", "🦖", "🐼", "🦥", "🐝", "🦩", "🐧"];
+const SNOWFLAKE_GLYPHS = ["❄", "❅", "❆"];
+
+function Snowfall() {
+  return (
+    <div aria-hidden="true" className="snowfall">
+      {Array.from({ length: 30 }, (_, index) => (
+        <span
+          key={index}
+          className="snowflake"
+          style={{
+            left: `${(index * 37) % 100}%`,
+            fontSize: `${12 + (index % 4) * 4}px`,
+            opacity: 0.3 + (index % 5) * 0.12,
+            animationDuration: `${18 + (index % 7) * 2}s`,
+            animationDelay: `-${(index * 5) % 27}s`,
+            "--snow-drift": `${((index * 19) % 120) - 60}px`,
+          }}
+        >
+          {SNOWFLAKE_GLYPHS[index % SNOWFLAKE_GLYPHS.length]}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 function PageFrame({ children, compact = false }) {
   return (
-    <main className={`min-h-screen bg-ink px-5 py-8 text-white sm:px-8 ${compact ? "flex items-center" : ""}`}>
-      <div className={`mx-auto w-full ${compact ? "max-w-xl" : "max-w-6xl"}`}>{children}</div>
+    <main className={`winter-page relative isolate min-h-screen bg-ink px-5 py-8 text-white sm:px-8 ${compact ? "flex items-center" : ""}`}>
+      <Snowfall />
+      <div className={`relative z-10 mx-auto w-full ${compact ? "max-w-xl" : "max-w-6xl"}`}>{children}</div>
     </main>
   );
 }
