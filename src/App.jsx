@@ -388,6 +388,7 @@ function HostPage() {
   const players = Object.values(room?.players ?? {});
   const currentAnswerCount = Object.keys(room?.answers?.[room?.round?.id] ?? {}).length;
   const joinUrl = pin ? `${window.location.origin}${window.location.pathname}#/play?pin=${pin}` : "";
+  const manualJoinUrl = `${window.location.origin}${window.location.pathname}`.replace(/\/$/, "");
 
   return (
     <PageFrame>
@@ -524,6 +525,9 @@ function HostPage() {
                     <QRCodeSVG value={joinUrl} size={96} title="QR-код для входа в комнату" />
                   </div>
                 </div>
+                <p className="mt-4 text-sm text-muted">Если QR-код не сканируется, откройте:</p>
+                <p className="mt-1 break-all font-mono text-sm text-white">{manualJoinUrl}</p>
+                <p className="mt-1 text-sm text-muted">Нажмите «Войти по коду» и введите код комнаты.</p>
               </section>
 
               <section className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-8">
