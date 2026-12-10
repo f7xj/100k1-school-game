@@ -146,11 +146,11 @@ function QuestionPicker({
           type="checkbox"
           checked={reverseScoring}
           onChange={(event) => onReverseChange(event.target.checked)}
-          className="mt-1 accent-lime-300"
+          className="mt-1 accent-accent"
         />
         <span>
-          <span className="block font-semibold">Перевёрнутые очки</span>
-          <span className="mt-1 block text-sm text-muted">Экспериментальный режим: менее популярный ответ принесёт больше очков.</span>
+          <span className="block font-semibold">Игра наоборот</span>
+          <span className="mt-1 block text-sm text-muted">Менее популярный ответ принесёт больше очков.</span>
         </span>
       </label>
     </div>
@@ -358,6 +358,12 @@ function HostPage() {
     }
   }
 
+  function handleEndGame() {
+    if (!pin || !room || busy || room.status === "ENDED") return;
+    if (!window.confirm("Завершить игру? Результаты сохранятся.")) return;
+    runHostAction(() => endRoom(pin));
+  }
+
   async function runHostAction(action) {
     if (busy) return;
     setBusy(true);
@@ -386,8 +392,8 @@ function HostPage() {
   return (
     <PageFrame>
       <Brand subtitle="Экран ведущего · выведите его на проектор" />
-      <div className="grid gap-8 lg:grid-cols-[1.3fr_0.7fr]">
-        <section className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-9">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(19rem,0.7fr)]">
+        <section className={`rounded-3xl border border-white/10 bg-panel p-6 sm:p-9 ${pin && room ? "order-2 lg:order-1" : "order-1"}`}>
           <p className="text-xs font-bold uppercase tracking-[0.25em] text-accent">Игровая комната</p>
           {!pin ? (
             <>
@@ -403,33 +409,10 @@ function HostPage() {
               </button>
               {!isFirebaseConfigured && <SetupNotice />}
             </>
+          ) : !room ? (
+            <p role="status" className="mt-5 text-muted">Подключаемся к комнате {pin}…</p>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-5">
-                <div>
-                  <p className="text-sm text-muted">Код комнаты</p>
-                  <p className="mt-1 font-mono text-5xl font-black tracking-[0.16em] text-accent sm:text-6xl">{pin}</p>
-                </div>
-                <div className="rounded-2xl bg-white p-3">
-                  <QRCodeSVG value={joinUrl} size={104} title="QR-код для входа в комнату" />
-                </div>
-              </div>
-              <div className="mt-7 flex items-center justify-between border-t border-white/10 pt-5">
-                <h2 className="text-lg font-bold">Игроки в комнате</h2>
-                <span className="rounded-full bg-white/10 px-3 py-1 text-sm font-bold">{players.length}</span>
-              </div>
-              {players.length ? (
-                <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-                  {players.map((player) => (
-                    <li key={player.uid} className="flex items-center gap-3 rounded-xl bg-black/20 px-4 py-3">
-                      <span className="text-2xl" aria-hidden="true">{player.avatar}</span>
-                      <span className="min-w-0 flex-1 truncate font-semibold">{player.nickname}</span>
-                      <span className="text-sm text-muted">{player.score ?? 0} очк.</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="mt-3 text-sm text-muted">Пока никто не подключился. Покажите QR-код игрокам…</p>}
-
               {room?.status === "LOBBY" && (
                 <section className="mt-9 border-t border-white/10 pt-6">
                   <h1 className="text-2xl font-black sm:text-3xl">Выберите первый вопрос</h1>
@@ -456,7 +439,7 @@ function HostPage() {
               {room?.status === "QUESTION" && currentQuestion && (
                 <section className="mt-9 border-t border-white/10 pt-7">
                   <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">
-                    {currentQuestion.category}{room.round.reverseScoring ? " · перевёрнутые очки" : ""}
+                    {currentQuestion.category}{room.round.reverseScoring ? " · Игра наоборот" : ""}
                   </p>
                   <h1 className="mt-4 text-3xl font-black leading-tight sm:text-5xl">{currentQuestion.text}</h1>
                   <p className="mt-5 text-lg text-muted">Ответили: {currentAnswerCount} из {players.length}</p>
@@ -515,14 +498,6 @@ function HostPage() {
                     >
                       {busy ? "Запускаем…" : "Начать следующий раунд"}
                     </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => runHostAction(() => endRoom(pin))}
-                      className="mt-3 w-full rounded-xl border border-rose-300/30 px-6 py-3 font-semibold text-rose-200 transition hover:bg-rose-300/10 disabled:opacity-50"
-                    >
-                      Завершить игру
-                    </button>
                   </div>
                 </section>
               )}
@@ -538,29 +513,67 @@ function HostPage() {
           )}
           <ErrorNotice>{error}</ErrorNotice>
         </section>
-        <aside className="h-fit rounded-3xl border border-white/10 bg-panel p-6 sm:p-8">
-          <h2 className="text-xl font-bold">Как начать</h2>
-          <ol className="mt-5 space-y-4 text-sm leading-6 text-muted">
-            <li><span className="mr-3 font-black text-accent">01</span>Покажите игрокам код или QR-код.</li>
-            <li><span className="mr-3 font-black text-accent">02</span>Выберите вопрос и запустите раунд.</li>
-            <li><span className="mr-3 font-black text-accent">03</span>Откройте ответы, очки и таблицу лидеров.</li>
-          </ol>
+        <aside className={`h-fit space-y-6 ${pin && room ? "order-1 lg:order-2" : "order-2"}`}>
           {pin && room && (
-            <div className="mt-8 border-t border-white/10 pt-6">
+            <>
+              <section className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-8">
+                <p className="text-xs font-bold uppercase tracking-[0.25em] text-accent">Код комнаты</p>
+                <div className="mt-4 flex items-center justify-between gap-4">
+                  <p className="font-mono text-4xl font-black tracking-[0.14em] text-accent sm:text-5xl">{pin}</p>
+                  <div className="shrink-0 rounded-2xl bg-white p-2.5">
+                    <QRCodeSVG value={joinUrl} size={96} title="QR-код для входа в комнату" />
+                  </div>
+                </div>
+              </section>
+
+              <section className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-8">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-lg font-bold">Игроки в комнате</h2>
+                  <span className="rounded-full bg-white/10 px-3 py-1 text-sm font-bold">{players.length}</span>
+                </div>
+                {players.length ? (
+                  <ul className="mt-4 max-h-80 space-y-2 overflow-y-auto pr-1">
+                    {players.map((player) => (
+                      <li key={player.uid} className="flex items-center gap-3 rounded-xl bg-black/20 px-4 py-3">
+                        <span className="text-2xl" aria-hidden="true">{player.avatar}</span>
+                        <span className="min-w-0 flex-1 truncate font-semibold">{player.nickname}</span>
+                        <span className="text-sm text-muted">{player.score ?? 0} очк.</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="mt-3 text-sm text-muted">Пока никто не подключился. Покажите QR-код игрокам…</p>}
+              </section>
+            </>
+          )}
+
+          {(!pin || room?.status === "LOBBY") && (
+            <section className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-8">
+              <h2 className="text-xl font-bold">Как начать</h2>
+              <ol className="mt-5 space-y-4 text-sm leading-6 text-muted">
+                <li><span className="mr-3 font-black text-accent">01</span>Покажите игрокам код или QR-код.</li>
+                <li><span className="mr-3 font-black text-accent">02</span>Выберите вопрос и запустите раунд.</li>
+                <li><span className="mr-3 font-black text-accent">03</span>Откройте ответы, очки и таблицу лидеров.</li>
+              </ol>
+            </section>
+          )}
+
+          {pin && room && (
+            <section className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-8">
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleCreateNewRoom}
-                className="w-full rounded-xl border border-white/15 px-5 py-3 font-semibold transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={room.status === "ENDED" ? handleCreateNewRoom : handleEndGame}
+                className="w-full rounded-xl border border-festive/40 px-5 py-3 font-semibold text-festive transition hover:bg-festive/10 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {room.status === "ENDED" ? "Создать новую комнату" : "Завершить игру и создать новую"}
+                {room.status === "ENDED" ? "Создать новую комнату" : "Завершить игру"}
               </button>
               <p className="mt-2 text-xs leading-5 text-muted">
-                Предыдущая игра сохранится как завершённая.
+                {room.status === "ENDED"
+                  ? "Завершённая игра сохранена."
+                  : "Результаты сохранятся, а новую комнату можно будет создать позже."}
               </p>
-            </div>
+            </section>
           )}
-          <Link to="/play" className="mt-8 inline-block text-sm font-bold text-accent hover:text-white">Уже есть код? Подключиться →</Link>
         </aside>
       </div>
     </PageFrame>
@@ -771,7 +784,7 @@ function PlayerPage() {
             {room.status === "QUESTION" && currentQuestion && (
               <section className="pt-7">
                 <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">
-                  {currentQuestion.category}{room.round.reverseScoring ? " · перевёрнутые очки" : ""}
+                  {currentQuestion.category}{room.round.reverseScoring ? " · Игра наоборот" : ""}
                 </p>
                 <h1 className="mt-3 text-3xl font-black leading-tight">{currentQuestion.text}</h1>
                 {submittedAnswer ? (
