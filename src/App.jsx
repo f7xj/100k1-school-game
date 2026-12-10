@@ -236,6 +236,32 @@ function HostPage() {
     }
   }
 
+  async function handleCreateNewRoom() {
+    if (!user || !room || busy) return;
+    const archiveCurrentRoom = room.status !== "ENDED";
+    if (
+      archiveCurrentRoom
+      && !window.confirm("Текущая игра будет завершена и сохранена. Создать новую комнату?")
+    ) {
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    try {
+      if (archiveCurrentRoom) await endRoom(pin);
+      const newPin = await createRoom(user.uid);
+      window.localStorage.setItem(`host-room-${user.uid}`, newPin);
+      setRoom(null);
+      setPin(newPin);
+    } catch (cause) {
+      console.error("Не удалось создать новую комнату.", cause);
+      setError("Не удалось создать новую комнату. Проверьте подключение и попробуйте ещё раз.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runHostAction(action) {
     if (busy) return;
     setBusy(true);
@@ -418,6 +444,21 @@ function HostPage() {
             <li><span className="mr-3 font-black text-accent">02</span>Выберите вопрос и запустите раунд.</li>
             <li><span className="mr-3 font-black text-accent">03</span>Откройте ответы, очки и таблицу лидеров.</li>
           </ol>
+          {pin && room && (
+            <div className="mt-8 border-t border-white/10 pt-6">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleCreateNewRoom}
+                className="w-full rounded-xl border border-white/15 px-5 py-3 font-semibold transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {room.status === "ENDED" ? "Создать новую комнату" : "Завершить игру и создать новую"}
+              </button>
+              <p className="mt-2 text-xs leading-5 text-muted">
+                Предыдущая игра сохранится как завершённая.
+              </p>
+            </div>
+          )}
           <Link to="/play" className="mt-8 inline-block text-sm font-bold text-accent hover:text-white">Уже есть код? Подключиться →</Link>
         </aside>
       </div>
