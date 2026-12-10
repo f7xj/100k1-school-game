@@ -1,5 +1,6 @@
 import { get, onValue, ref, runTransaction } from "firebase/database";
 import { database } from "./firebase";
+import { beginRound, endGame, revealRound, showLeaderboard } from "./gameLogic";
 
 function requireDatabase() {
   if (!database) {
@@ -25,6 +26,8 @@ export async function createRoom(ownerUid) {
             ownerUid,
             status: "LOBBY",
             createdAt: Date.now(),
+            players: {},
+            answers: {},
           }
         : undefined,
       { applyLocally: false },
@@ -65,5 +68,47 @@ export async function createPlayer(pin, uid, profile) {
   );
 
   if (!result.committed) return result.snapshot.val();
+  return result.snapshot.val();
+}
+
+async function updateRoom(pin, update) {
+  const db = requireDatabase();
+  const roomRef = ref(db, `rooms/${pin}`);
+  const result = await runTransaction(roomRef, (currentRoom) => (
+    currentRoom ? update(currentRoom) : undefined
+  ), { applyLocally: false });
+
+  if (!result.snapshot.exists()) throw new Error("Комната больше не существует.");
+  return result.snapshot.val();
+}
+
+export function startRound(pin, question, reverseScoring) {
+  return updateRoom(pin, (room) => beginRound(room, question, reverseScoring));
+}
+
+export function revealCurrentRound(pin, question) {
+  return updateRoom(pin, (room) => revealRound(room, question));
+}
+
+export function showRoomLeaderboard(pin) {
+  return updateRoom(pin, showLeaderboard);
+}
+
+export function endRoom(pin) {
+  return updateRoom(pin, endGame);
+}
+
+export async function submitAnswer(pin, roundId, uid, answerId) {
+  const db = requireDatabase();
+  const answerRef = ref(db, `rooms/${pin}/answers/${roundId}/${uid}`);
+  const result = await runTransaction(
+    answerRef,
+    (currentAnswer) => currentAnswer === null ? answerId : undefined,
+    { applyLocally: false },
+  );
+
+  if (!result.committed && result.snapshot.val() !== answerId) {
+    throw new Error("Ответ уже отправлен и заблокирован.");
+  }
   return result.snapshot.val();
 }

@@ -2,7 +2,19 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { getOrCreateAnonymousUser, isFirebaseConfigured } from "./firebase";
-import { createPlayer, createRoom, getPlayer, subscribeToRoom } from "./roomApi";
+import {
+  createPlayer,
+  createRoom,
+  endRoom,
+  getPlayer,
+  revealCurrentRound,
+  showRoomLeaderboard,
+  startRound,
+  submitAnswer,
+  subscribeToRoom,
+} from "./roomApi";
+import { getQuestionById, getQuestionsByCategory, QUESTION_CATEGORIES, QUESTIONS } from "./data/questions";
+import { MAX_ANSWER_COUNT, rankPlayers } from "./gameLogic";
 
 const AVATARS = ["🦊", "🐸", "🦄", "🐙", "🦖", "🐼", "🦥", "🐝", "🦩", "🐧"];
 
@@ -17,7 +29,7 @@ function PageFrame({ children, compact = false }) {
 function Brand({ subtitle }) {
   return (
     <header className="mb-10">
-      <Link to="/" className="text-sm font-bold uppercase tracking-[0.3em] text-accent">Игра для всех</Link>
+      <Link to="/" className="text-sm font-bold uppercase tracking-[0.3em] text-accent">100 к 1</Link>
       {subtitle && <p className="mt-2 text-sm text-muted">{subtitle}</p>}
     </header>
   );
@@ -67,12 +79,99 @@ function HomePage() {
   );
 }
 
+function QuestionPicker({ category, questionId, reverseScoring, onCategoryChange, onQuestionChange, onReverseChange }) {
+  const questions = getQuestionsByCategory(category);
+
+  return (
+    <div className="mt-6 space-y-4 rounded-2xl bg-black/20 p-5">
+      <label className="block text-sm font-semibold" htmlFor="question-category">Категория</label>
+      <select
+        id="question-category"
+        value={category}
+        onChange={(event) => onCategoryChange(event.target.value)}
+        className="w-full rounded-xl border border-white/10 bg-ink px-4 py-3 outline-none focus:border-accent"
+      >
+        {QUESTION_CATEGORIES.map((item) => <option key={item}>{item}</option>)}
+      </select>
+      <label className="block text-sm font-semibold" htmlFor="question-select">Вопрос</label>
+      <select
+        id="question-select"
+        value={questionId}
+        onChange={(event) => onQuestionChange(event.target.value)}
+        className="w-full rounded-xl border border-white/10 bg-ink px-4 py-3 outline-none focus:border-accent"
+      >
+        {questions.map((question) => <option key={question.id} value={question.id}>{question.text}</option>)}
+      </select>
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 p-4">
+        <input
+          type="checkbox"
+          checked={reverseScoring}
+          onChange={(event) => onReverseChange(event.target.checked)}
+          className="mt-1 accent-lime-300"
+        />
+        <span>
+          <span className="block font-semibold">Перевёрнутые очки</span>
+          <span className="mt-1 block text-sm text-muted">Экспериментальный режим: менее популярный ответ принесёт больше очков.</span>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+function RoundSummary({ question, room, selectedAnswerId }) {
+  if (!question) return null;
+  const counts = room.roundResults?.answerCounts ?? {};
+  const points = room.roundResults?.pointsByAnswer ?? {};
+
+  return (
+    <section className="mt-8">
+      <h2 className="text-2xl font-black">Ответы и очки</h2>
+      <p className="mt-2 text-muted">От самого популярного ответа к наименее популярному</p>
+      <ol className="mt-5 space-y-3">
+        {question.options.slice(0, MAX_ANSWER_COUNT).map((option, index) => (
+          <li key={option.id} className={`flex items-center gap-4 rounded-2xl p-4 ${option.id === selectedAnswerId ? "bg-accent/15 ring-1 ring-accent" : "bg-black/20"}`}>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 font-bold">{index + 1}</span>
+            <span className="min-w-0 flex-1 font-semibold">{option.text}</span>
+            <span className="shrink-0 text-right text-sm text-muted">{counts[option.id] ?? 0} голосов</span>
+            <span className="w-16 shrink-0 text-right font-black text-accent">{points[option.id] ?? 0} очк.</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Leaderboard({ players }) {
+  const rankedPlayers = rankPlayers(players);
+
+  return (
+    <section className="mt-8">
+      <h2 className="text-2xl font-black">Таблица лидеров</h2>
+      {rankedPlayers.length ? (
+        <ol className="mt-5 space-y-2">
+          {rankedPlayers.map((player, index) => (
+            <li key={player.uid} className="flex items-center gap-4 rounded-2xl bg-black/20 px-4 py-3">
+              <span className="w-8 text-lg font-black text-accent">{index + 1}</span>
+              <span className="text-2xl" aria-hidden="true">{player.avatar}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold">{player.nickname}</span>
+              <span className="font-black">{player.score ?? 0}</span>
+            </li>
+          ))}
+        </ol>
+      ) : <p className="mt-4 text-muted">Пока нет игроков.</p>}
+    </section>
+  );
+}
+
 function HostPage() {
   const [user, setUser] = useState(null);
   const [pin, setPin] = useState("");
   const [room, setRoom] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState(QUESTION_CATEGORIES[0]);
+  const [selectedQuestionId, setSelectedQuestionId] = useState(QUESTIONS[0].id);
+  const [reverseScoring, setReverseScoring] = useState(false);
 
   useEffect(() => {
     if (!isFirebaseConfigured) return undefined;
@@ -82,21 +181,31 @@ function HostPage() {
         if (active) setUser(signedInUser);
       })
       .catch((cause) => {
-        if (active) {
-          console.error("Не удалось войти ведущим.", cause);
-          setError("Не удалось подключиться к игре. Проверьте интернет и обновите страницу.");
-        }
+        console.error("Не удалось войти ведущим.", cause);
+        if (active) setError("Не удалось подключиться к игре. Проверьте интернет и обновите страницу.");
       });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    if (!pin) return undefined;
-    return subscribeToRoom(pin, setRoom, (cause) => {
+    if (!user) return;
+    setPin(window.localStorage.getItem(`host-room-${user.uid}`) ?? "");
+  }, [user]);
+
+  useEffect(() => {
+    if (!pin || !user) return undefined;
+    return subscribeToRoom(pin, (nextRoom) => {
+      if (nextRoom && nextRoom.ownerUid !== user.uid) {
+        setError("Эта комната создана другим ведущим.");
+        setRoom(null);
+        return;
+      }
+      setRoom(nextRoom);
+    }, (cause) => {
       console.error("Не удалось загрузить комнату ведущего.", cause);
       setError("Не удалось загрузить комнату. Проверьте подключение.");
     });
-  }, [pin]);
+  }, [pin, user]);
 
   async function handleCreateRoom() {
     if (!user || busy) return;
@@ -104,6 +213,7 @@ function HostPage() {
     setError("");
     try {
       const newPin = await createRoom(user.uid);
+      window.localStorage.setItem(`host-room-${user.uid}`, newPin);
       setPin(newPin);
     } catch (cause) {
       console.error("Не удалось создать комнату.", cause);
@@ -113,50 +223,38 @@ function HostPage() {
     }
   }
 
-  const joinUrl = pin
-    ? `${window.location.origin}${window.location.pathname}#/play?pin=${pin}`
-    : "";
+  async function runHostAction(action) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (cause) {
+      console.error("Не удалось выполнить действие ведущего.", cause);
+      setError("Не удалось обновить игру. Проверьте подключение и попробуйте ещё раз.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function changeCategory(category) {
+    setSelectedCategory(category);
+    setSelectedQuestionId(getQuestionsByCategory(category)[0]?.id ?? "");
+  }
+
+  const selectedQuestion = getQuestionById(selectedQuestionId);
+  const currentQuestion = getQuestionById(room?.round?.questionId);
   const players = Object.values(room?.players ?? {});
+  const currentAnswerCount = Object.keys(room?.answers?.[room?.round?.id] ?? {}).length;
+  const joinUrl = pin ? `${window.location.origin}${window.location.pathname}#/play?pin=${pin}` : "";
 
   return (
     <PageFrame>
       <Brand subtitle="Экран ведущего · выведите его на проектор" />
-      <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid gap-8 lg:grid-cols-[1.3fr_0.7fr]">
         <section className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-9">
-          <p className="text-xs font-bold uppercase tracking-[0.25em] text-accent">Лобби ведущего</p>
-          {pin ? (
-            <>
-              <h1 className="mt-5 text-3xl font-black sm:text-5xl">Комната готова</h1>
-              <div className="my-8 flex flex-wrap items-center gap-6">
-                <div>
-                  <p className="text-sm text-muted">Код комнаты</p>
-                  <p className="mt-1 font-mono text-6xl font-black tracking-[0.16em] text-accent">{pin}</p>
-                </div>
-                <div className="rounded-2xl bg-white p-3">
-                  <QRCodeSVG value={joinUrl} size={120} title="QR-код для входа в комнату" />
-                </div>
-              </div>
-              <p className="break-all text-sm text-muted">{joinUrl}</p>
-              <div className="mt-9 border-t border-white/10 pt-6">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold">Игроки в комнате</h2>
-                  <span className="rounded-full bg-white/10 px-3 py-1 text-sm font-bold">{players.length}</span>
-                </div>
-                {players.length ? (
-                  <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-                    {players.map((player) => (
-                      <li key={player.uid} className="flex items-center gap-3 rounded-xl bg-black/20 px-4 py-3">
-                        <span className="text-2xl" aria-hidden="true">{player.avatar}</span>
-                        <span className="font-semibold">{player.nickname}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-4 text-sm text-muted">Пока никто не подключился. Покажите QR-код игрокам…</p>
-                )}
-              </div>
-            </>
-          ) : (
+          <p className="text-xs font-bold uppercase tracking-[0.25em] text-accent">Игровая комната</p>
+          {!pin ? (
             <>
               <h1 className="mt-5 max-w-xl text-3xl font-black sm:text-5xl">Создайте комнату и пригласите всех играть.</h1>
               <p className="mt-4 max-w-lg leading-7 text-muted">Покажите QR-код, чтобы гости могли подключиться с телефонов.</p>
@@ -170,15 +268,140 @@ function HostPage() {
               </button>
               {!isFirebaseConfigured && <SetupNotice />}
             </>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-5">
+                <div>
+                  <p className="text-sm text-muted">Код комнаты</p>
+                  <p className="mt-1 font-mono text-5xl font-black tracking-[0.16em] text-accent sm:text-6xl">{pin}</p>
+                </div>
+                <div className="rounded-2xl bg-white p-3">
+                  <QRCodeSVG value={joinUrl} size={104} title="QR-код для входа в комнату" />
+                </div>
+              </div>
+              <div className="mt-7 flex items-center justify-between border-t border-white/10 pt-5">
+                <h2 className="text-lg font-bold">Игроки в комнате</h2>
+                <span className="rounded-full bg-white/10 px-3 py-1 text-sm font-bold">{players.length}</span>
+              </div>
+              {players.length ? (
+                <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+                  {players.map((player) => (
+                    <li key={player.uid} className="flex items-center gap-3 rounded-xl bg-black/20 px-4 py-3">
+                      <span className="text-2xl" aria-hidden="true">{player.avatar}</span>
+                      <span className="min-w-0 flex-1 truncate font-semibold">{player.nickname}</span>
+                      <span className="text-sm text-muted">{player.score ?? 0} очк.</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="mt-3 text-sm text-muted">Пока никто не подключился. Покажите QR-код игрокам…</p>}
+
+              {room?.status === "LOBBY" && (
+                <section className="mt-9 border-t border-white/10 pt-6">
+                  <h1 className="text-2xl font-black sm:text-3xl">Выберите первый вопрос</h1>
+                  <QuestionPicker
+                    category={selectedCategory}
+                    questionId={selectedQuestionId}
+                    reverseScoring={reverseScoring}
+                    onCategoryChange={changeCategory}
+                    onQuestionChange={setSelectedQuestionId}
+                    onReverseChange={setReverseScoring}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || !selectedQuestion}
+                    onClick={() => runHostAction(() => startRound(pin, selectedQuestion, reverseScoring))}
+                    className="mt-5 w-full rounded-xl bg-accent px-6 py-4 font-bold text-ink transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {busy ? "Запускаем…" : "Начать раунд"}
+                  </button>
+                </section>
+              )}
+
+              {room?.status === "QUESTION" && currentQuestion && (
+                <section className="mt-9 border-t border-white/10 pt-7">
+                  <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">
+                    {currentQuestion.category}{room.round.reverseScoring ? " · перевёрнутые очки" : ""}
+                  </p>
+                  <h1 className="mt-4 text-3xl font-black leading-tight sm:text-5xl">{currentQuestion.text}</h1>
+                  <p className="mt-5 text-lg text-muted">Ответили: {currentAnswerCount} из {players.length}</p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => runHostAction(() => revealCurrentRound(pin, currentQuestion))}
+                    className="mt-7 rounded-xl bg-accent px-6 py-4 font-bold text-ink transition hover:bg-white disabled:opacity-50"
+                  >
+                    {busy ? "Считаем очки…" : "Показать ответы и очки"}
+                  </button>
+                </section>
+              )}
+
+              {room?.status === "REVEAL" && (
+                <section className="mt-9 border-t border-white/10 pt-7">
+                  <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">Итоги раунда</p>
+                  <h1 className="mt-3 text-3xl font-black">{currentQuestion?.text}</h1>
+                  <RoundSummary question={currentQuestion} room={room} />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => runHostAction(() => showRoomLeaderboard(pin))}
+                    className="mt-7 rounded-xl bg-accent px-6 py-4 font-bold text-ink transition hover:bg-white disabled:opacity-50"
+                  >
+                    К таблице лидеров
+                  </button>
+                </section>
+              )}
+
+              {room?.status === "LEADERBOARD" && (
+                <section className="mt-9 border-t border-white/10 pt-7">
+                  <h1 className="text-3xl font-black">Результаты раунда</h1>
+                  <Leaderboard players={room.players} />
+                  <div className="mt-8 border-t border-white/10 pt-6">
+                    <h2 className="text-xl font-bold">Следующий раунд</h2>
+                    <QuestionPicker
+                      category={selectedCategory}
+                      questionId={selectedQuestionId}
+                      reverseScoring={reverseScoring}
+                      onCategoryChange={changeCategory}
+                      onQuestionChange={setSelectedQuestionId}
+                      onReverseChange={setReverseScoring}
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || !selectedQuestion}
+                      onClick={() => runHostAction(() => startRound(pin, selectedQuestion, reverseScoring))}
+                      className="mt-5 w-full rounded-xl bg-accent px-6 py-4 font-bold text-ink transition hover:bg-white disabled:opacity-50"
+                    >
+                      {busy ? "Запускаем…" : "Начать следующий раунд"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => runHostAction(() => endRoom(pin))}
+                      className="mt-3 w-full rounded-xl border border-rose-300/30 px-6 py-3 font-semibold text-rose-200 transition hover:bg-rose-300/10 disabled:opacity-50"
+                    >
+                      Завершить игру
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {room?.status === "ENDED" && (
+                <section className="mt-9 border-t border-white/10 pt-7">
+                  <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">Игра завершена</p>
+                  <h1 className="mt-3 text-4xl font-black">Поздравляем победителей!</h1>
+                  <Leaderboard players={room.players} />
+                </section>
+              )}
+            </>
           )}
           <ErrorNotice>{error}</ErrorNotice>
         </section>
-        <aside className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-8">
+        <aside className="h-fit rounded-3xl border border-white/10 bg-panel p-6 sm:p-8">
           <h2 className="text-xl font-bold">Как начать</h2>
           <ol className="mt-5 space-y-4 text-sm leading-6 text-muted">
-            <li><span className="mr-3 font-black text-accent">01</span>Создайте игровую комнату.</li>
-            <li><span className="mr-3 font-black text-accent">02</span>Покажите код и QR-код на экране.</li>
-            <li><span className="mr-3 font-black text-accent">03</span>Игроки подключатся с телефонов.</li>
+            <li><span className="mr-3 font-black text-accent">01</span>Покажите игрокам код или QR-код.</li>
+            <li><span className="mr-3 font-black text-accent">02</span>Выберите вопрос и запустите раунд.</li>
+            <li><span className="mr-3 font-black text-accent">03</span>Откройте ответы, очки и таблицу лидеров.</li>
           </ol>
           <Link to="/play" className="mt-8 inline-block text-sm font-bold text-accent hover:text-white">Уже есть код? Подключиться →</Link>
         </aside>
@@ -197,6 +420,8 @@ function PlayerPage() {
   const [nickname, setNickname] = useState("");
   const [avatar, setAvatar] = useState(AVATARS[0]);
   const [busy, setBusy] = useState(false);
+  const [answerBusy, setAnswerBusy] = useState(false);
+  const [pendingAnswer, setPendingAnswer] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -207,10 +432,8 @@ function PlayerPage() {
         if (active) setUser(signedInUser);
       })
       .catch((cause) => {
-        if (active) {
-          console.error("Не удалось войти игроку.", cause);
-          setError("Не удалось подключиться к игре. Проверь интернет и обнови страницу.");
-        }
+        console.error("Не удалось войти игроку.", cause);
+        if (active) setError("Не удалось подключиться к игре. Проверь интернет и обнови страницу.");
       });
     return () => { active = false; };
   }, []);
@@ -230,10 +453,8 @@ function PlayerPage() {
         }
       })
       .catch((cause) => {
-        if (active) {
-          console.error("Не удалось восстановить профиль игрока.", cause);
-          setError("Не удалось проверить профиль игрока. Проверь подключение и попробуй ещё раз.");
-        }
+        console.error("Не удалось восстановить профиль игрока.", cause);
+        if (active) setError("Не удалось проверить профиль игрока. Проверь подключение и попробуй ещё раз.");
       });
     return () => { active = false; };
   }, [pin, user]);
@@ -245,6 +466,10 @@ function PlayerPage() {
       setError("Не удалось загрузить комнату. Проверь подключение и код комнаты.");
     });
   }, [pin, player]);
+
+  useEffect(() => {
+    setPendingAnswer("");
+  }, [room?.round?.id]);
 
   async function handleJoin(event) {
     event.preventDefault();
@@ -269,23 +494,32 @@ function PlayerPage() {
     }
   }
 
-  const roomExists = Boolean(room);
+  async function handleAnswer(answerId) {
+    if (!user || !room?.round || answerBusy || pendingAnswer) return;
+    setAnswerBusy(true);
+    setError("");
+    setPendingAnswer(answerId);
+    try {
+      await submitAnswer(pin, room.round.id, user.uid, answerId);
+    } catch (cause) {
+      console.error("Не удалось отправить ответ.", cause);
+      setPendingAnswer("");
+      setError("Не удалось отправить ответ. Проверь подключение и попробуй ещё раз.");
+    } finally {
+      setAnswerBusy(false);
+    }
+  }
+
+  const existingAnswer = room?.answers?.[room?.round?.id]?.[user?.uid];
+  const selectedAnswerId = existingAnswer ?? pendingAnswer;
+  const currentQuestion = getQuestionById(room?.round?.questionId);
+  const currentPlayer = player ? room?.players?.[player.uid] ?? player : null;
 
   return (
     <PageFrame compact>
       <section className="w-full">
         <Brand subtitle="Экран игрока · играй с телефона" />
-        {player && roomExists ? (
-          <div className="rounded-3xl border border-white/10 bg-panel p-7 text-center sm:p-10">
-            <div className="text-6xl" aria-hidden="true">{player.avatar}</div>
-            <p className="mt-4 text-xs font-bold uppercase tracking-[0.25em] text-accent">Ты в игре!</p>
-            <h1 className="mt-2 text-4xl font-black">{player.nickname}</h1>
-            <p className="mt-4 text-muted">Комната {pin} · ждём начала игры</p>
-            <div className="mt-8 inline-flex rounded-full bg-black/20 px-5 py-2 text-sm text-muted">
-              Твой счёт <strong className="ml-2 text-white">{player.score ?? 0}</strong>
-            </div>
-          </div>
-        ) : (
+        {!player ? (
           <form onSubmit={handleJoin} className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-9">
             <p className="text-xs font-bold uppercase tracking-[0.25em] text-accent">Подключиться к игре</p>
             <h1 className="mt-4 text-3xl font-black sm:text-4xl">Как тебя называть?</h1>
@@ -340,6 +574,97 @@ function PlayerPage() {
             {!isFirebaseConfigured && <SetupNotice />}
             <ErrorNotice>{error}</ErrorNotice>
           </form>
+        ) : !room ? (
+          <div role="status" className="rounded-3xl border border-white/10 bg-panel p-8 text-center">
+            <p className="text-lg font-bold">Подключаемся к комнате {pin}…</p>
+            <ErrorNotice>{error}</ErrorNotice>
+          </div>
+        ) : (
+          <div className="rounded-3xl border border-white/10 bg-panel p-6 sm:p-9">
+            <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="text-4xl" aria-hidden="true">{currentPlayer?.avatar}</span>
+                <div className="min-w-0">
+                  <p className="truncate text-xl font-black">{currentPlayer?.nickname}</p>
+                  <p className="text-sm text-muted">Комната {pin}</p>
+                </div>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-xs text-muted">Твой счёт</p>
+                <p className="text-2xl font-black text-accent">{currentPlayer?.score ?? 0}</p>
+              </div>
+            </div>
+
+            {room.status === "LOBBY" && (
+              <div className="py-12 text-center">
+                <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">Ты в игре!</p>
+                <h1 className="mt-3 text-3xl font-black">Ждём начала раунда</h1>
+                <p className="mt-3 text-muted">Следи за большим экраном.</p>
+              </div>
+            )}
+
+            {room.status === "QUESTION" && currentQuestion && (
+              <section className="pt-7">
+                <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">
+                  {currentQuestion.category}{room.round.reverseScoring ? " · перевёрнутые очки" : ""}
+                </p>
+                <h1 className="mt-3 text-3xl font-black leading-tight">{currentQuestion.text}</h1>
+                {selectedAnswerId ? (
+                  <div className="mt-7 rounded-2xl border border-accent/40 bg-accent/10 p-5">
+                    <p className="font-bold text-accent">{answerBusy ? "Отправляем ответ…" : "Ответ принят!"}</p>
+                    <p className="mt-2 text-lg font-semibold">
+                      {currentQuestion.options.slice(0, MAX_ANSWER_COUNT).find((option) => option.id === selectedAnswerId)?.text}
+                    </p>
+                    <p className="mt-2 text-sm text-muted">Ждём, пока ведущий откроет результаты.</p>
+                  </div>
+                ) : (
+                  <div className="mt-7 grid gap-3">
+                    {currentQuestion.options.slice(0, MAX_ANSWER_COUNT).map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        disabled={answerBusy}
+                        onClick={() => handleAnswer(option.id)}
+                        className="min-h-16 rounded-2xl border border-white/10 bg-black/20 px-5 py-4 text-left text-lg font-bold transition hover:border-accent hover:bg-accent/10 disabled:opacity-60"
+                      >
+                        {option.text}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {room.status === "REVEAL" && (
+              <>
+                <div className="pt-7">
+                  <p className="text-sm font-bold uppercase tracking-[0.2em] text-accent">Раунд завершён</p>
+                  <h1 className="mt-2 text-3xl font-black">
+                    {selectedAnswerId
+                      ? `Ты заработал(а) ${room.roundResults?.pointsByAnswer?.[selectedAnswerId] ?? 0} очк.`
+                      : "В этом раунде ты не отвечал(а)"}
+                  </h1>
+                </div>
+                <RoundSummary question={currentQuestion} room={room} selectedAnswerId={selectedAnswerId} />
+              </>
+            )}
+
+            {room.status === "LEADERBOARD" && (
+              <>
+                <p className="pt-7 text-sm font-bold uppercase tracking-[0.2em] text-accent">Промежуточный результат</p>
+                <Leaderboard players={room.players} />
+                <p className="mt-6 text-center text-muted">Следующий вопрос скоро появится на экране.</p>
+              </>
+            )}
+
+            {room.status === "ENDED" && (
+              <>
+                <p className="pt-7 text-sm font-bold uppercase tracking-[0.2em] text-accent">Игра завершена</p>
+                <Leaderboard players={room.players} />
+              </>
+            )}
+            <ErrorNotice>{error}</ErrorNotice>
+          </div>
         )}
       </section>
     </PageFrame>
