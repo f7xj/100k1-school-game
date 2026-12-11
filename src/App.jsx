@@ -732,8 +732,8 @@ function PlayerPage() {
               required
               value={nickname}
               onChange={(event) => setNickname(event.target.value)}
-              placeholder="Можно на русском или английском"
-              className="mt-2 w-full rounded-xl border border-white/10 bg-ink px-4 py-3 text-lg outline-none focus:border-accent"
+              placeholder="Русское или английское имя"
+              className="mt-2 w-full rounded-xl border border-white/10 bg-ink px-4 py-3 text-base outline-none focus:border-accent sm:text-lg"
             />
             <fieldset className="mt-6">
               <legend className="text-sm font-semibold">Выбери аватар</legend>
