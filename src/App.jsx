@@ -17,7 +17,13 @@ import {
 import { getQuestionById, getQuestionsByCategory, QUESTION_CATEGORIES, QUESTIONS } from "./data/questions";
 import { formatVoteCount, MAX_ANSWER_COUNT, rankPlayers } from "./gameLogic";
 
-const AVATARS = ["🦊", "🐸", "🦄", "🐙", "🦖", "🐼", "🦥", "🐝", "🦩", "🐧"];
+const AVATARS = [
+  "🦊", "🐸", "🦄", "🐙", "🦖",
+  "🐻‍❄️", "🦁", "🐝", "🦩", "🐧",
+  "🐭", "🦉", "🦆", "🦜", "🐶",
+  "🐱", "🦔", "🐿️", "🐴", "🐠",
+  "🐺", "🐵", "🐬", "🐻", "🐦",
+];
 const SNOWFLAKE_GLYPHS = ["❄", "❅", "❆"];
 
 function Snowfall() {
