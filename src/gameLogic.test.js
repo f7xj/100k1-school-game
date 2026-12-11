@@ -165,6 +165,49 @@ test("all configured answers match their own question option", () => {
   }
 });
 
+test("configured answer aliases accept short concepts and related words", () => {
+  const promisesQuestion = QUESTIONS.find(
+    (configuredQuestion) => configuredQuestion.id === "new-year-promises",
+  );
+
+  assert.equal(matchAnswerId(promisesQuestion, "спорт"), "exercise");
+  assert.equal(matchAnswerId(promisesQuestion, "тренировки"), "exercise");
+  assert.equal(matchAnswerId(promisesQuestion, "перестать курить"), "quit-smoking");
+  assert.equal(matchAnswerId(promisesQuestion, "курить"), null);
+  assert.equal(matchAnswerId(promisesQuestion, "правильное питание"), "eat-healthy");
+  assert.equal(matchAnswerId(promisesQuestion, "зарплата"), "earn-more");
+  assert.equal(matchAnswerId(promisesQuestion, "сигареты"), null);
+  assert.equal(matchAnswerId(promisesQuestion, "деньги"), "earn-more");
+
+  const symbolQuestion = QUESTIONS.find(
+    (configuredQuestion) => configuredQuestion.id === "new-year-symbol",
+  );
+  assert.equal(matchAnswerId(symbolQuestion, "елка"), "fir-tree");
+  assert.equal(matchAnswerId(symbolQuestion, "салат"), null);
+
+  const tableQuestion = QUESTIONS.find(
+    (configuredQuestion) => configuredQuestion.id === "new-year-table",
+  );
+  assert.equal(matchAnswerId(tableQuestion, "салат"), null);
+
+  const beforeQuestion = QUESTIONS.find(
+    (configuredQuestion) => configuredQuestion.id === "before-new-year",
+  );
+  assert.equal(matchAnswerId(beforeQuestion, "уборка"), "clean");
+  assert.equal(matchAnswerId(beforeQuestion, "подарки"), "buy-gifts");
+  assert.equal(matchAnswerId(beforeQuestion, "готовить"), null);
+  assert.equal(matchAnswerId(beforeQuestion, "еда"), null);
+
+  const spoilersQuestion = QUESTIONS.find(
+    (configuredQuestion) => configuredQuestion.id === "new-year-spoilers",
+  );
+  assert.equal(matchAnswerId(spoilersQuestion, "конфликт"), "quarrel");
+  assert.equal(matchAnswerId(spoilersQuestion, "один"), "loneliness");
+  assert.equal(matchAnswerId(spoilersQuestion, "подарки"), null);
+  assert.equal(matchAnswerId(spoilersQuestion, "ёлка"), null);
+  assert.equal(matchAnswerId(spoilersQuestion, "настроение"), null);
+});
+
 test("round reveal awards each valid answer once and records room distribution", () => {
   const room = {
     status: "QUESTION",
